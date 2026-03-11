@@ -17,11 +17,12 @@ struct ContentView: View {
 
 struct EmailStylerView: View {
     @State private var title = ""
-    @State private var email = ""
+    @State private var fromEmail = ""
     @State private var text = ""
     @State private var theme: String = "dark"
-    @State private var showCopy = false
+    @State private var showResultButtons = false
     @State private var showPreview = false
+    @State private var showMailComposer = false
     @State private var html = ""
     
     var body: some View {
@@ -33,7 +34,7 @@ struct EmailStylerView: View {
                         .autocorrectionDisabled(true)
                         .textInputAutocapitalization(.sentences)
                     
-                    TextField("Email From:", text: $email)
+                    TextField("Email From:", text: $fromEmail)
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled(true)
                         .textInputAutocapitalization(.sentences)
@@ -50,19 +51,35 @@ struct EmailStylerView: View {
                     .pickerStyle(SegmentedPickerStyle())
                     
                     VStack {
-                        Button("Generate & Preview") {
-                            html = generateHTML(title: title, fromEmail: email, text: text, theme: theme)
-                            showCopy = true
-                            showPreview = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                        
-                        if showCopy {
-                            Button("Copy HTML to Clipboard") {
-                                UIPasteboard.general.string = html
-                                showCopy = false
+                        HStack {
+                            Button("Generate") {
+                                html = generateHTML(title: title, fromEmail: fromEmail, text: text, theme: theme)
+                                showResultButtons = true
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.green)
+                            
+                            Button("Generate & Preview") {
+                                html = generateHTML(title: title, fromEmail: fromEmail, text: text, theme: theme)
+                                showPreview = true
+                                showResultButtons = true
                             }
                             .buttonStyle(.bordered)
+                            .tint(.green)
+                        }
+                        
+                        if showResultButtons {
+                            HStack {
+                                Button("Copy HTML to Clipboard") {
+                                    UIPasteboard.general.string = html
+                                }
+                                .buttonStyle(.bordered)
+                                
+                                Button("Send Email") {
+                                    showMailComposer = true
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
                         }
                     }
                 }
@@ -70,30 +87,52 @@ struct EmailStylerView: View {
             }
             .navigationTitle("Email Styler")
         }
+        .onChange(of: title) {
+            showResultButtons = false
+        }
+        .onChange(of: fromEmail) {
+            showResultButtons = false
+        }
+        .onChange(of: text) {
+            showResultButtons = false
+        }
+        .onChange(of: theme) {
+            showResultButtons = false
+        }
         .sheet(isPresented: $showPreview) {
             WebPreview(html: html)
+        }
+        .sheet(isPresented: $showMailComposer) {
+            MailView(
+                subject: title,
+                htmlBody: html,
+                toRecipients: []
+            )
         }
     }
     
     private func generateHTML(title: String, fromEmail: String, text: String, theme: String) -> String {
-        let titleLimit = 42
+        let titleLimit = 30
         let trimmedTitle = title.count > titleLimit
         ? String(title.prefix(titleLimit)) + "..."
         : title
         
         let escapedTitle = trimmedTitle
+            .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")
         
         let escapedFromEmail = fromEmail
+            .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")
         
         let escaped = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
@@ -101,7 +140,9 @@ struct EmailStylerView: View {
             .replacingOccurrences(of: "\t", with: "&nbsp;&nbsp;&nbsp;&nbsp;")
             .replacingOccurrences(of: "\n", with: "<br>")
         
-        let linked = linkifyHTML(escaped)
+        let markdownPH = markdownLinksToPlaceholders(escaped)
+        let linked = linkifyPlainText(markdownPH.processed)
+        let markdownLinked = restoreAnchors(linked, anchors: markdownPH.anchors)
         
         let bgGradient = theme == "dark"
         ? "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)"
@@ -141,7 +182,7 @@ struct EmailStylerView: View {
             }
             .canvas {
               width: 100%;
-              max-width: 720px;
+              max-width: 600px;
               margin: 0 auto;
               background: \(bgGradient);
               border-radius: 18px;
@@ -229,7 +270,7 @@ struct EmailStylerView: View {
             </div>
         
             <div class="content-wrap">
-              <div class="content">\(linked)</div>
+              <div class="content">\(markdownLinked)</div>
             </div>
         
             <div class="footer">Sent by: \(escapedFromEmail)</div>
@@ -238,24 +279,73 @@ struct EmailStylerView: View {
         </html>
         """
     }
-    
-    private func linkifyHTML(_ text: String) -> String {
+
+    private func markdownLinksToPlaceholders(_ text: String) -> (processed: String, anchors: [String]) {
+        let pattern = #"\[([^\]]+)\]\(([^)]+)\)"#
+
+        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+            return (text, [])
+        }
+
+        var result = text
+        var anchors: [String] = []
+
+        let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+
+        for match in matches.reversed() {
+            guard
+                match.numberOfRanges == 3,
+                let fullRange = Range(match.range(at: 0), in: result),
+                let labelRange = Range(match.range(at: 1), in: result),
+                let urlRange = Range(match.range(at: 2), in: result)
+            else { continue }
+
+            let label = String(result[labelRange])
+            let url = String(result[urlRange])
+
+            let anchor = #"<a href="\#(url)">\#(label)</a>"#
+            let token = "___ANCHOR_\(anchors.count)___"
+
+            anchors.append(anchor)
+            result.replaceSubrange(fullRange, with: token)
+        }
+
+        return (result, anchors)
+    }
+
+    private func linkifyPlainText(_ text: String) -> String {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
             return text
         }
-        
-        let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+
         var result = text
-        
-        for match in detector.matches(in: text, options: [], range: nsRange).reversed() {
-            guard let range = Range(match.range, in: result) else { continue }
-            let urlText = String(result[range])
-            let replacement = "<a href=\"\(urlText)\">\(urlText)</a>"
+        let matches = detector.matches(in: text, options: [], range: NSRange(text.startIndex..., in: text))
+
+        for match in matches.reversed() {
+            guard
+                let range = Range(match.range, in: result),
+                let url = match.url?.absoluteString
+            else { continue }
+
+            let visibleText = String(result[range])
+            let replacement = #"<a href="\#(url)">\#(visibleText)</a>"#
             result.replaceSubrange(range, with: replacement)
         }
-        
+
         return result
     }
+
+    private func restoreAnchors(_ text: String, anchors: [String]) -> String {
+        var result = text
+
+        for (index, anchor) in anchors.enumerated() {
+            let token = "___ANCHOR_\(index)___"
+            result = result.replacingOccurrences(of: token, with: anchor)
+        }
+
+        return result
+    }
+
 }
 
 struct WebPreview: UIViewRepresentable {
