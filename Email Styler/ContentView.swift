@@ -26,71 +26,73 @@ struct EmailStylerView: View {
     
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
-                TextField("Title:", text: $title)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled(true)
-                    .textInputAutocapitalization(.sentences)
-                
-                TextField("Email From:", text: $email)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled(true)
-                    .textInputAutocapitalization(.sentences)
-
-                TextEditor(text: $text)
-                    .font(.system(.body, design: .monospaced))
-                    .frame(minHeight: 200)
-                    .border(Color.gray.opacity(0.3))
-                
-                Picker("Theme", selection: $theme) {
-                    Text("Dark").tag("dark")
-                    Text("Light").tag("light")
-                }
-                .pickerStyle(SegmentedPickerStyle())
-                
-                VStack {
-                    Button("Generate & Preview") {
-                        html = generateHTML(title: title, fromEmail: email, text: text, theme: theme)
-                        showCopy = true
-                        showPreview = true
-                    }
-                    .buttonStyle(.borderedProminent)
+            ScrollView(.vertical) {
+                VStack(spacing: 20) {
+                    TextField("Title:", text: $title)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled(true)
+                        .textInputAutocapitalization(.sentences)
                     
-                    if showCopy {
-                        Button("Copy HTML to Clipboard") {
-                            UIPasteboard.general.string = html
-                            showCopy = false
+                    TextField("Email From:", text: $email)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled(true)
+                        .textInputAutocapitalization(.sentences)
+                    
+                    TextEditor(text: $text)
+                        .font(.system(.body, design: .monospaced))
+                        .frame(minHeight: 200)
+                        .border(Color.gray.opacity(0.3))
+                    
+                    Picker("Theme", selection: $theme) {
+                        Text("Dark").tag("dark")
+                        Text("Light").tag("light")
+                    }
+                    .pickerStyle(SegmentedPickerStyle())
+                    
+                    VStack {
+                        Button("Generate & Preview") {
+                            html = generateHTML(title: title, fromEmail: email, text: text, theme: theme)
+                            showCopy = true
+                            showPreview = true
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
+                        
+                        if showCopy {
+                            Button("Copy HTML to Clipboard") {
+                                UIPasteboard.general.string = html
+                                showCopy = false
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
                 }
-            }
-            .padding()
-            .sheet(isPresented: $showPreview) {
-                WebPreview(html: html)
+                .padding()
             }
             .navigationTitle("Email Styler")
         }
+        .sheet(isPresented: $showPreview) {
+            WebPreview(html: html)
+        }
     }
-
+    
     private func generateHTML(title: String, fromEmail: String, text: String, theme: String) -> String {
         let titleLimit = 42
         let trimmedTitle = title.count > titleLimit
-            ? String(title.prefix(titleLimit)) + "..."
-            : title
-
+        ? String(title.prefix(titleLimit)) + "..."
+        : title
+        
         let escapedTitle = trimmedTitle
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")
-
+        
         let escapedFromEmail = fromEmail
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")
-
+        
         let escaped = text
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
@@ -98,28 +100,28 @@ struct EmailStylerView: View {
             .replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "\t", with: "&nbsp;&nbsp;&nbsp;&nbsp;")
             .replacingOccurrences(of: "\n", with: "<br>")
-
+        
         let linked = linkifyHTML(escaped)
-
+        
         let bgGradient = theme == "dark"
-            ? "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)"
-            : "linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%)"
-
-//        More pastel, not so bright gradient:
-//        let outerBg = theme == "dark"
-//            ? "linear-gradient(45deg, #1e1b4b 0%, #312e81 38%, #7c3aed 68%, #f59e0b 100%)"
-//            : "linear-gradient(45deg, #fef9c3 0%, #fde68a 38%, #d9f99d 68%, #86efac 100%)"
+        ? "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)"
+        : "linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%)"
+        
+        //        More pastel, not so bright gradient:
+        //        let outerBg = theme == "dark"
+        //            ? "linear-gradient(45deg, #1e1b4b 0%, #312e81 38%, #7c3aed 68%, #f59e0b 100%)"
+        //            : "linear-gradient(45deg, #fef9c3 0%, #fde68a 38%, #d9f99d 68%, #86efac 100%)"
         
         let outerBg = theme == "dark"
-            ? "linear-gradient(45deg, #172554 0%, #312e81 42%, #6d28d9 72%, #ea580c 100%)"
-            : "linear-gradient(45deg, #fef08a 0%, #fde047 35%, #bef264 68%, #4ade80 100%)"
-
+        ? "linear-gradient(45deg, #172554 0%, #312e81 42%, #6d28d9 72%, #ea580c 100%)"
+        : "linear-gradient(45deg, #fef08a 0%, #fde047 35%, #bef264 68%, #4ade80 100%)"
+        
         let textColor = theme == "dark" ? "#e5e7eb" : "#0f172a"
         let panelBg = theme == "dark" ? "rgba(15, 23, 42, 0.72)" : "rgba(255, 255, 255, 0.82)"
         let mutedColor = theme == "dark" ? "#94a3b8" : "#64748b"
         let linkColor = theme == "dark" ? "#7dd3fc" : "#0284c7"
         let titleColor = theme == "dark" ? "#cbd5e1" : "#334155"
-
+        
         return """
         <!DOCTYPE html>
         <html>
@@ -171,7 +173,7 @@ struct EmailStylerView: View {
             .dot.red { background: #ff5f57; }
             .dot.yellow { background: #febc2e; }
             .dot.green { background: #28c840; }
-
+        
             .title {
               flex: 1;
               text-align: center;
@@ -184,7 +186,7 @@ struct EmailStylerView: View {
               overflow: hidden;
               text-overflow: ellipsis;
             }
-
+        
             .content-wrap {
               padding: 18px;
             }
@@ -225,33 +227,33 @@ struct EmailStylerView: View {
                 <div class="title">\(escapedTitle)</div>
               </div>
             </div>
-
+        
             <div class="content-wrap">
               <div class="content">\(linked)</div>
             </div>
-
+        
             <div class="footer">Sent by: \(escapedFromEmail)</div>
           </div>
         </body>
         </html>
         """
     }
-
+    
     private func linkifyHTML(_ text: String) -> String {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
             return text
         }
-
+        
         let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
         var result = text
-
+        
         for match in detector.matches(in: text, options: [], range: nsRange).reversed() {
             guard let range = Range(match.range, in: result) else { continue }
             let urlText = String(result[range])
             let replacement = "<a href=\"\(urlText)\">\(urlText)</a>"
             result.replaceSubrange(range, with: replacement)
         }
-
+        
         return result
     }
 }
